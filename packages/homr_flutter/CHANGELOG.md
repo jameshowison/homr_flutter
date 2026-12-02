@@ -1,3 +1,13 @@
+## 0.6.0
+
+- `recogniseMultiPageWithStaves` returns the MusicXML with the staves it
+  was assembled from (`OmrResult`, `OmrStaff`): each staff's page and its
+  lines' extent, normalised to the page image, in printed-line order. A
+  staff the transformer read nothing from is left out, as it starts no line
+  in the MusicXML. An app can then read the text between staves, such as
+  lyrics, without finding the staves again. `recogniseMultiPage` is
+  unchanged.
+
 ## 0.5.1
 
 - `readText` takes an optional `accept` (and `sameSizeTolerance`, 5%).

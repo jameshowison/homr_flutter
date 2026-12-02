@@ -15,6 +15,6 @@
 library;
 
 export 'src/inference/omr_models.dart' show OmrModels, AssetPathResolver;
-export 'src/omr_orchestrator.dart' show OmrOrchestrator, OmrStage, OmrException;
+export 'src/omr_orchestrator.dart' show OmrOrchestrator, OmrStage, OmrException, OmrResult, OmrStaff;
 export 'src/ocr/ocr_models.dart' show OcrModels;
 export 'src/ocr/text_reader.dart' show TextReader, OcrLine;

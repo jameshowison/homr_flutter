@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:image/image.dart' as img;
 
@@ -28,6 +30,33 @@ class OmrException implements Exception {
   const OmrException(this.message);
   @override
   String toString() => 'OmrException: $message';
+}
+
+/// A staff the recogniser read: which page it is on, and its five lines'
+/// extent, normalised to that page's image (0–1, top-left origin).
+///
+/// [OmrResult.staves] lists the staves whose symbols are in the MusicXML, in
+/// order, so the n-th one is the n-th printed line (the n-th
+/// `<print new-system="yes">`, counting the first line as the 0-th), and an
+/// app can read text between them (lyrics) without a second staff search.
+class OmrStaff {
+  final int page;
+
+  /// From the top line's highest point to the bottom line's lowest, and from
+  /// the grid's first point to its last.
+  final Rect box;
+
+  const OmrStaff(this.page, this.box);
+
+  @override
+  String toString() => 'OmrStaff(page $page, $box)';
+}
+
+/// What [OmrOrchestrator.recogniseMultiPageWithStaves] returns.
+class OmrResult {
+  final String musicXml;
+  final List<OmrStaff> staves;
+  const OmrResult(this.musicXml, this.staves);
 }
 
 /// End-to-end OMR pipeline: preprocessed PNG → MusicXML string.
@@ -127,10 +156,32 @@ class OmrOrchestrator {
     bool skipClahe = false,
     String? artifactDir,
     int? pencilGateThreshold,
+  }) async =>
+      (await recogniseMultiPageWithStaves(
+        pages,
+        onProgress: onProgress,
+        title: title,
+        skipClahe: skipClahe,
+        artifactDir: artifactDir,
+        pencilGateThreshold: pencilGateThreshold,
+      ))
+          .musicXml;
+
+  /// [recogniseMultiPage], with the staves whose symbols it assembled, in
+  /// order ([OmrStaff]): a staff the transformer read nothing from is not
+  /// among them, as it starts no line in the MusicXML.
+  Future<OmrResult> recogniseMultiPageWithStaves(
+    List<Uint8List> pages, {
+    void Function(int pageIndex, OmrStage stage)? onProgress,
+    String title = '',
+    bool skipClahe = false,
+    String? artifactDir,
+    int? pencilGateThreshold,
   }) async {
     if (pages.isEmpty) throw const OmrException('No pages to recognise');
 
     final combined = <EncodedSymbol>[];
+    final staves = <OmrStaff>[];
     for (var i = 0; i < pages.length; i++) {
       final writer = ArtifactWriter.maybeCreate(
         artifactDir == null ? null : '$artifactDir/page_$i',
@@ -141,6 +192,7 @@ class OmrOrchestrator {
         skipClahe: skipClahe,
         writer: writer,
         pencilGateThreshold: pencilGateThreshold,
+        onStaffRead: (box) => staves.add(OmrStaff(i, box)),
       );
       combined.addAll(pageVoice);
     }
@@ -150,7 +202,8 @@ class OmrOrchestrator {
     }
 
     onProgress?.call(pages.length - 1, OmrStage.assembling);
-    return MusicXmlAssembler.assemble([combined], title: title);
+    return OmrResult(
+        MusicXmlAssembler.assemble([combined], title: title), staves);
   }
 
   /// Runs CLAHE preprocessing, SegNet segmentation, staff detection, and
@@ -164,6 +217,7 @@ class OmrOrchestrator {
     bool skipClahe = false,
     ArtifactWriter? writer,
     int? pencilGateThreshold,
+    void Function(Rect box)? onStaffRead,
   }) async {
     // Decode once; used for CLAHE, dimensions, and transformer crops.
     final decoded = img.decodeImage(preprocessedPng);
@@ -277,6 +331,7 @@ class OmrOrchestrator {
       if (symbols.isNotEmpty) {
         voice.addAll(symbols);
         voice.add(newline);
+        onStaffRead?.call(_staffBox(staves[si], imgW, imgH));
       }
 
       if (writer != null && liftDebug != null) {
@@ -304,6 +359,11 @@ class OmrOrchestrator {
 
     return voice;
   }
+
+  /// [staff]'s five lines' extent, normalised to an [imgW]×[imgH] image.
+  static Rect _staffBox(homr.Staff staff, int imgW, int imgH) =>
+      Rect.fromLTRB(staff.minX / imgW, staff.minY / imgH, staff.maxX / imgW,
+          staff.maxY / imgH);
 
   /// Produces a teaser PNG: CLAHE image with each staff's resampled grid lines
   /// drawn as curved polylines (following the detected curvature) and the crop

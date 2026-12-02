@@ -147,6 +147,27 @@ void main() {
       ]);
     });
 
+    test('WithStaves reports each staff read, by page, normalised', () async {
+      final orchestrator = OmrOrchestrator.withRunners(
+        segRunner: _FakeSegmentationRunner(_syntheticClassMap()),
+        transformerRunner: _FakeTransformerRunner(['C4', 'D4']),
+      );
+      final page = _blankPreprocessedPng();
+      final r = await orchestrator.recogniseMultiPageWithStaves([page, page]);
+      expect(r.staves.map((s) => s.page), [0, 1]);
+      for (final s in r.staves) {
+        // The synthetic staff's lines are at rows 60 and 140 of 200.
+        expect(s.box.top, closeTo(60 / _height, 0.02));
+        expect(s.box.bottom, closeTo(140 / _height, 0.02));
+        expect(s.box.width, greaterThan(0.5));
+      }
+      expect(r.musicXml,
+          await OmrOrchestrator.withRunners(
+            segRunner: _FakeSegmentationRunner(_syntheticClassMap()),
+            transformerRunner: _FakeTransformerRunner(['C4', 'D4']),
+          ).recogniseMultiPage([page, page]));
+    });
+
     test('throws OmrException for an empty page list', () {
       final orchestrator = OmrOrchestrator.withRunners(
         segRunner: _FakeSegmentationRunner(_syntheticClassMap()),
