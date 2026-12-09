@@ -39,6 +39,10 @@ class OmrException implements Exception {
 /// order, so the n-th one is the n-th printed line (the n-th
 /// `<print new-system="yes">`, counting the first line as the 0-th), and an
 /// app can read text between them (lyrics) without a second staff search.
+///
+/// Staves joined on the page (a brace, a bracket, bar lines through both)
+/// are read as one: then [box] spans both and [staves] holds each, and the
+/// MusicXML has the lower one's notes on `<staff>2`.
 class OmrStaff {
   final int page;
 
@@ -46,7 +50,12 @@ class OmrStaff {
   /// the grid's first point to its last.
   final Rect box;
 
-  const OmrStaff(this.page, this.box);
+  /// Each printed staff in [box], top first: just [box], or two for staves
+  /// read together.
+  final List<Rect> staves;
+
+  OmrStaff(this.page, this.box, [List<Rect>? staves])
+      : staves = staves ?? [box];
 
   @override
   String toString() => 'OmrStaff(page $page, $box)';
@@ -192,7 +201,7 @@ class OmrOrchestrator {
         skipClahe: skipClahe,
         writer: writer,
         pencilGateThreshold: pencilGateThreshold,
-        onStaffRead: (box) => staves.add(OmrStaff(i, box)),
+        onStaffRead: (box, parts) => staves.add(OmrStaff(i, box, parts)),
       );
       combined.addAll(pageVoice);
     }
@@ -217,7 +226,7 @@ class OmrOrchestrator {
     bool skipClahe = false,
     ArtifactWriter? writer,
     int? pencilGateThreshold,
-    void Function(Rect box)? onStaffRead,
+    void Function(Rect box, List<Rect> staves)? onStaffRead,
   }) async {
     // Decode once; used for CLAHE, dimensions, and transformer crops.
     final decoded = img.decodeImage(preprocessedPng);
@@ -277,7 +286,8 @@ class OmrOrchestrator {
 
     // ── 2. Staff detection (homr anchor + fragment port) ──────────────────────
     onProgress?.call(OmrStage.detecting);
-    final staves = detectStavesFromClassMap(classMask, imgW, imgH);
+    final groups = detectStaffGroupsFromClassMap(classMask, imgW, imgH);
+    final staves = [for (final g in groups) ...g.staves];
     if (staves.isEmpty) {
       throw const OmrException('No staves detected in segmentation mask');
     }
@@ -314,38 +324,48 @@ class OmrOrchestrator {
       rhythm: 'newline', pitch: '.', lift: '.', articulation: '.', position: '.',
     );
     final List<EncodedSymbol> voice = [];
-    for (int si = 0; si < staves.length; si++) {
+    // What the transformer reads: a staff, or two joined staves merged into
+    // one (homr's grandstaff), for which it tags each note upper or lower.
+    final units = [for (final g in groups) g.staff];
+    for (int si = 0; si < groups.length; si++) {
+      final group = groups[si];
       // homr staff_parsing: tight region crop (±2u x, ±4u y, neighbour-clamped),
       // 1-D middle-line dewarp, then resize+centre onto a 256×1280 canvas — the
       // exact transformer input format. The transformer's own letterbox is then
       // an identity no-op.
-      final canvas = prepareStaffImage(claheImage, staves[si], staves);
+      final canvas = prepareStaffImage(claheImage, group.staff, units);
       final stripPng = img.encodePng(canvas);
 
       writer?.writeBytes('staff_${si}_input.png', stripPng);
 
       final liftDebug = writer != null ? <String>[] : null;
       final rhythmDebug = writer != null ? <String>[] : null;
-      final symbols = await _transformerRunner.runTransformer(stripPng,
+      final raw = await _transformerRunner.runTransformer(stripPng,
           liftDebug: liftDebug, rhythmDebug: rhythmDebug);
+      // homr parse_staff_tromr: a single staff has no lower staff, so
+      // anything the model tagged lower there is noise.
+      final symbols = group.isGrandStaff
+          ? raw
+          : [for (final s in raw) if (s.position != 'lower') s];
       if (symbols.isNotEmpty) {
         voice.addAll(symbols);
         voice.add(newline);
-        onStaffRead?.call(_staffBox(staves[si], imgW, imgH));
+        onStaffRead?.call(_staffBox(group.staff, imgW, imgH),
+            [for (final s in group.staves) _staffBox(s, imgW, imgH)]);
       }
 
       if (writer != null && liftDebug != null) {
         final lines = [
-          for (int i = 0; i < symbols.length; i++)
-            '${symbols[i].rhythm}|${symbols[i].pitch}|${symbols[i].lift}\t${liftDebug[i]}',
+          for (int i = 0; i < raw.length; i++)
+            '${raw[i].rhythm}|${raw[i].pitch}|${raw[i].lift}\t${liftDebug[i]}',
         ];
         writer.writeString('staff_${si}_lift_debug.txt', lines.join('\n'));
       }
 
       if (writer != null && rhythmDebug != null) {
         final lines = [
-          for (int i = 0; i < symbols.length; i++)
-            '${symbols[i].rhythm}|${symbols[i].pitch}|${symbols[i].lift}\t${rhythmDebug[i]}',
+          for (int i = 0; i < raw.length; i++)
+            '${raw[i].rhythm}|${raw[i].pitch}|${raw[i].lift}\t${rhythmDebug[i]}',
         ];
         writer.writeString('staff_${si}_rhythm_debug.txt', lines.join('\n'));
       }

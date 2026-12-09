@@ -292,7 +292,18 @@ List<EncodedSymbol> _deduplicateSymbols(List<EncodedSymbol> voice) {
   bool noteSinceBar = false; // a note or rest since the last barline / staff start
   bool noteSinceTime = false; // a note or rest since the last time signature
   final result = <EncodedSymbol>[];
+  // A `chord` token joins the symbols either side of it, so it goes when
+  // either does. Two joined staves start each line `clef chord clef
+  // keySignature`; once the repeated clefs were dropped, a kept `chord`
+  // glued the line's first note onto the `newline`, which then came out as
+  // a whole-bar rest.
+  var lastDropped = false;
   for (final sym in voice) {
+    if (sym.rhythm == 'chord') {
+      if (!lastDropped && result.isNotEmpty) result.add(sym);
+      continue;
+    }
+    final before = result.length;
     if (_isBarStart(sym.rhythm)) noteSinceBar = false;
     if (sym.rhythm.startsWith('note') || sym.rhythm.startsWith('rest')) {
       hadBarlineSinceLastNote = false;
@@ -342,6 +353,10 @@ List<EncodedSymbol> _deduplicateSymbols(List<EncodedSymbol> voice) {
       }
     } else {
       result.add(sym);
+    }
+    lastDropped = result.length == before;
+    if (lastDropped && result.isNotEmpty && result.last.rhythm == 'chord') {
+      result.removeLast();
     }
   }
   return result;

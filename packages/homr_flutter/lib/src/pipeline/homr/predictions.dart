@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'bounding_boxes.dart';
+import 'brace_detection.dart';
 import 'staff_detection.dart';
 
 /// Bridges the SegNet class map to homr's staff detection, mirroring the
@@ -148,7 +149,25 @@ class StaffDetectionInput {
 
 /// From the SegNet class map (values 0–5, or 255 = ambiguous) to detected staves
 /// via homr's pipeline.
-List<Staff> detectStavesFromClassMap(Uint8List classMap, int width, int height) {
+List<Staff> detectStavesFromClassMap(Uint8List classMap, int width, int height) =>
+    _detect(classMap, width, height).staves;
+
+/// [detectStavesFromClassMap], then staves joined on the page grouped as
+/// homr does ([groupStaves]): what the transformer reads, top to bottom.
+List<StaffGroup> detectStaffGroupsFromClassMap(
+    Uint8List classMap, int width, int height) {
+  final d = _detect(classMap, width, height);
+  if (d.staves.isEmpty) return [];
+  var symbols = classMask(classMap, 5);
+  if (d.noise != null) symbols = _applyMask(symbols, d.noise!);
+  final braceImg = prepareBraceDotImage(symbols, d.staffMask, width, height);
+  final braceDot = createRotatedBoundingBoxes(braceImg, width, height,
+      skipMerging: true, maxSize: (100, -1));
+  return groupStaves(d.staves, braceDot);
+}
+
+({List<Staff> staves, Uint8List staffMask, Uint8List? noise}) _detect(
+    Uint8List classMap, int width, int height) {
   var staff = classMask(classMap, 4);
   var clefsKeys = classMask(classMap, 3);
 
@@ -167,7 +186,11 @@ List<Staff> detectStavesFromClassMap(Uint8List classMap, int width, int height) 
   final clefs = createRotatedBoundingBoxes(clefsKeys, width, height,
       minSize: (20, 40), maxSize: (1000, 1000));
 
-  return detectStaves(staff, width, height, fragments, clefs);
+  return (
+    staves: detectStaves(staff, width, height, fragments, clefs),
+    staffMask: staff,
+    noise: nm,
+  );
 }
 
 /// Crop region and middle-line profile for one detected staff, ready for the
