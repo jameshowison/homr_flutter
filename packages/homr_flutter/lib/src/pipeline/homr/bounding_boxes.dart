@@ -191,9 +191,11 @@ List<HRotBox> createRotatedBoundingBoxes(
   (int, int)? minSize,
   (int, int)? maxSize,
   int? thickenBoxes,
+  bool rejoinTallPieces = false,
 }) {
   final comps = connectedComponents(mask, width, height);
   final boxes = <HRotBox>[];
+  final tooNarrow = <HRotBox>[];
   for (int i = 0; i < comps.length; i++) {
     final c = comps[i];
     final rect = minAreaRect(c.xs, c.ys);
@@ -201,6 +203,9 @@ List<HRotBox> createRotatedBoundingBoxes(
       continue;
     }
     if (minSize != null && (rect.width < minSize.$1 || rect.height < minSize.$2)) {
+      if (rejoinTallPieces && rect.height >= minSize.$2) {
+        tooNarrow.add(HRotBox(rect, c.xs, c.ys, debugId: i));
+      }
       continue;
     }
     if (maxSize != null) {
@@ -211,6 +216,21 @@ List<HRotBox> createRotatedBoundingBoxes(
   }
   if (skipMerging) return boxes;
   var result = boxes;
+  // Not in homr: a clef can segment as two pieces split at its thin stem,
+  // one tall and too narrow for [minSize]. homr drops that piece, so only
+  // half the clef is left and no staff is anchored on it (on-device masks,
+  // 2026-12-09). A tall piece that overlaps a kept box joins it again.
+  if (tooNarrow.isNotEmpty && boxes.isNotEmpty) {
+    for (final piece in tooNarrow) {
+      for (int k = 0; k < result.length; k++) {
+        if (!piece.isIntersecting(result[k])) continue;
+        final xs = [...result[k].xs, ...piece.xs];
+        final ys = [...result[k].ys, ...piece.ys];
+        result[k] = HRotBox(minAreaRect(xs, ys), xs, ys, debugId: result[k].debugId);
+        break;
+      }
+    }
+  }
   if (thickenBoxes != null) {
     result = [for (final b in result) b.makeBoxThicker(thickenBoxes)];
   }

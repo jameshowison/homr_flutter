@@ -184,7 +184,7 @@ List<StaffGroup> detectStaffGroupsFromClassMap(
       skipMerging: true, minSize: (5, 1), maxSize: (10000, 100));
   fragments = breakWideFragments(fragments);
   final clefs = createRotatedBoundingBoxes(clefsKeys, width, height,
-      minSize: (20, 40), maxSize: (1000, 1000));
+      minSize: (20, 40), maxSize: (1000, 1000), rejoinTallPieces: true);
 
   return (
     staves: detectStaves(staff, width, height, fragments, clefs),

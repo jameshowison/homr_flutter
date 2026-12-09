@@ -19,7 +19,7 @@ void main(List<String> args) {
       skipMerging: true, minSize: (5, 1), maxSize: (10000, 100));
   frags = breakWideFragments(frags);
   final clefs = createRotatedBoundingBoxes(clefsMask.$1, w, h,
-      minSize: (20, 40), maxSize: (1000, 1000));
+      minSize: (20, 40), maxSize: (1000, 1000), rejoinTallPieces: true);
 
   final staves = detectStaves(staff.$1, w, h, frags, clefs);
 
