@@ -1,3 +1,19 @@
+## 0.7.0
+
+- Staves joined on the page (by a brace, a bracket, or bar lines that run
+  through both) are read together, as homr 0.6.2 reads them: the two are
+  merged into one 10-line staff for the transformer, which tags each note
+  upper or lower, and the MusicXML has the lower staff's notes on
+  `<staff>2`. Before, each staff was its own system, read one after the
+  other, so a 16-bar page of two violins came out as 32 bars of melody and
+  accompaniment in turn. A staff on its own drops anything tagged lower.
+- `OmrStaff.staves` holds each printed staff's box: just `box` for a staff
+  on its own, both staves for joined ones (then `box` spans them).
+- The MusicXML no longer has a whole-bar rest at the start of each line
+  after the first of joined staves: removing a line's repeated clefs left
+  the `chord` token between them, which glued the line's first note to the
+  line break.
+
 ## 0.6.0
 
 - `recogniseMultiPageWithStaves` returns the MusicXML with the staves it
