@@ -1,3 +1,11 @@
+## 0.7.1
+
+- A clef that segments as two pieces, split at its thin stem, is joined
+  again before staves are anchored on it. The tall piece was too narrow for
+  the clef size filter, so only half the clef was left, no staff was found
+  on it, and the top staff of a joined pair was lost (its partner was then
+  read alone, as the top part).
+
 ## 0.7.0
 
 - Staves joined on the page (by a brace, a bracket, or bar lines that run
